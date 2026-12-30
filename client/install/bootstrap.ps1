@@ -64,12 +64,18 @@ if (-not ($toolchains -match "stable-x86_64-pc-windows-gnu")) {
 $env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-gnu"
 
 # The windows-gnu toolchain needs its own MinGW binutils (dlltool etc.). rustup
-# usually ships them under the toolchain's self-contained dir; ensure cargo can
-# find them by adding that dir to PATH for this session.
+# ships them under the toolchain's self-contained dir on modern versions; older
+# or partial installs have the dir but NOT the tools, so test for the exe itself.
 $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { "$env:USERPROFILE\.rustup" }
 $gnuBin = Join-Path $rustupHome "toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin"
-if (Test-Path $gnuBin) {
+if (-not (Test-Path $gnuBin)) {
+  Write-Host "[*] No self-contained MinGW dir at expected path; checking rustup download dir..."
+  $gnuBin2 = Join-Path $rustupHome "toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained"
+  if (Test-Path $gnuBin2) { $gnuBin = $gnuBin2 }
+}
+if ((Test-Path $gnuBin) -and (Test-Path (Join-Path $gnuBin "dlltool.exe"))) {
   $env:PATH = "$gnuBin;$env:PATH"
+  Write-Host "[*] Using toolchain dlltool: $gnuBin"
 } else {
     Write-Host "[*] dlltool missing from toolchain. Installing MinGW via winget (one-time)..."
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
