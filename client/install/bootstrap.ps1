@@ -81,15 +81,37 @@ if ((Test-Path $gnuBin) -and (Test-Path (Join-Path $gnuBin "dlltool.exe"))) {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
       Write-Host "INSTALLER-FATAL: [!] winget not found; cannot install MinGW automatically."; exit 1
     }
-    winget install --id BrechtSanders.WinLibs.POSIX.GCC -e --source winget --accept-source-agreements --accept-package-agreements 2>$null
-    Assert-WingetSuccess "winget install WinLibs (MinGW-w64)"
-    # WinLibs lands under the WinGet packages dir (location-dependent); find dlltool.exe wherever it is.
-    $searchRoots = @("$env:LOCALAPPDATA\Microsoft\WinGet\Packages", "$env:ProgramFiles")
+    # Verified winget IDs (winget-pkgs manifests): WinLibs POSIX UCRT ships a portable
+    # MinGW-w64 with dlltool.exe; MSYS2 is the fallback (dlltool needs msys setup though).
+    $wingetIds = @("BrechtSanders.WinLibs.POSIX.UCRT", "BrechtSanders.WinLibs.POSIX.MSVCRT", "MSYS2.MSYS2")
+    $installed = $false
+    foreach ($id in $wingetIds) {
+      Write-Host "[*] Trying winget package: $id"
+      winget install --id $id -e --source winget --accept-source-agreements --accept-package-agreements 2>$null
+      if ($LASTEXITCODE -in 0, -1978335135, -1978335189) { $installed = $true; break }
+      Write-Host "[*] $id not available on this winget source; trying next..."
+    }
+    if (-not $installed) {
+      Write-Host "INSTALLER-FATAL: [!] no MinGW package could be installed via winget."; exit 1
+    }
+    # Package install location varies by winget version; hunt for dlltool.exe in the standard roots.
+    $searchRoots = @("$env:LOCALAPPDATA\Microsoft\WinGet\Packages", "$env:ProgramFiles", "$env:ProgramFiles\Git\mingw64\bin", "$env:USERPROFILE\msys64")
     $dlltool = $null
     foreach ($root in $searchRoots) {
       if (Test-Path $root) {
         $dlltool = Get-ChildItem -Path $root -Recurse -Filter "dlltool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($dlltool) { break }
+      }
+    }
+    # Git for Windows ALSO ships dlltool (mingw64/bin) - it was installed earlier in this script!
+    if (-not $dlltool) {
+      $gitExe = (Get-Command git -ErrorAction SilentlyContinue).Source
+      if ($gitExe) {
+        $gitMingw = Split-Path (Split-Path $gitExe)  # <git>\bin\git.exe -> <git>\bin -> <git>
+        $gitMingwBin = Join-Path (Split-Path $gitMingw) "mingw64\bin"
+        if (Test-Path (Join-Path $gitMingwBin "dlltool.exe")) {
+          $dlltool = Get-Item (Join-Path $gitMingwBin "dlltool.exe")
+        }
       }
     }
     if ($dlltool) {
