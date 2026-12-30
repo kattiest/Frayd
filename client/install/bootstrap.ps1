@@ -7,7 +7,7 @@ function Assert-NativeSuccess([string]$Step) { if ($LASTEXITCODE -ne 0) { throw 
 # winget exits nonzero when the package is already installed (0x8A150061) or has no newer version (0x8A15002B).
 function Assert-WingetSuccess([string]$Step) { if ($LASTEXITCODE -notin 0, -1978335135, -1978335189) { throw "$Step failed (exit $LASTEXITCODE)" } }
 
-Write-Host "== Frayd installer =="
+Write-Host "== Frayd installer v3 (2026-12-30) =="
 Write-Host "Media folder: $(if ($Lib) { $Lib } else { '<unset>' })"
 
 # --- deps ---
@@ -71,22 +71,27 @@ $gnuBin = Join-Path $rustupHome "toolchains\stable-x86_64-pc-windows-gnu\lib\rus
 if (Test-Path $gnuBin) {
   $env:PATH = "$gnuBin;$env:PATH"
 } else {
-  if (-not (Test-Path $gnuBin)) {
-    Write-Host "[!] dlltool still missing. Installing MinGW via winget (one-time, ~100MB)..."
+    Write-Host "[*] dlltool missing from toolchain. Installing MinGW via winget (one-time)..."
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
       Write-Host "[!] winget not found; cannot install MinGW automatically."; exit 1
     }
-    winget install --id MSYS2.MSYS2 -e --source winget --accept-source-agreements --accept-package-agreements 2>$null
-    Assert-WingetSuccess "winget install LLVM-MinGW"
-    $mingwCandidates = @("$env:LOCALAPPDATA\Microsoft\WinGet\Packages")
-    # winget package locations vary; resolve any dlltool.exe under the winget packages dir.
-    $dlltool = Get-ChildItem -Path $env:LOCALAPPDATA\Microsoft\WinGet\Packages -Recurse -Filter "dlltool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    winget install --id BrechtSanders.WinLibs.POSIX.GCC -e --source winget --accept-source-agreements --accept-package-agreements 2>$null
+    Assert-WingetSuccess "winget install WinLibs (MinGW-w64)"
+    # WinLibs lands under the WinGet packages dir (location-dependent); find dlltool.exe wherever it is.
+    $searchRoots = @("$env:LOCALAPPDATA\Microsoft\WinGet\Packages", "$env:ProgramFiles")
+    $dlltool = $null
+    foreach ($root in $searchRoots) {
+      if (Test-Path $root) {
+        $dlltool = Get-ChildItem -Path $root -Recurse -Filter "dlltool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($dlltool) { break }
+      }
+    }
     if ($dlltool) {
       $env:PATH = (Split-Path $dlltool.FullName) + ";" + $env:PATH
+      Write-Host "[*] Using dlltool at: $($dlltool.FullName)"
     } else {
       Write-Host "[!] dlltool.exe still not found. Open a NEW PowerShell window and re-run this script."; exit 1
     }
-  }
 }
 # Final sanity: dlltool must resolve now.
 if (-not (Get-Command dlltool.exe -ErrorAction SilentlyContinue)) {
