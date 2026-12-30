@@ -63,6 +63,36 @@ if (-not ($toolchains -match "stable-x86_64-pc-windows-gnu")) {
 }
 $env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-gnu"
 
+# The windows-gnu toolchain needs its own MinGW binutils (dlltool etc.). rustup
+# usually ships them under the toolchain's self-contained dir; ensure cargo can
+# find them by adding that dir to PATH for this session.
+$rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { "$env:USERPROFILE\.rustup" }
+$gnuBin = Join-Path $rustupHome "toolchains\stable-x86_64-pc-windows-gnu\lib\rustlib\x86_64-pc-windows-gnu\bin"
+if (Test-Path $gnuBin) {
+  $env:PATH = "$gnuBin;$env:PATH"
+} else {
+  if (-not (Test-Path $gnuBin)) {
+    Write-Host "[!] dlltool still missing. Installing MinGW via winget (one-time, ~100MB)..."
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+      Write-Host "[!] winget not found; cannot install MinGW automatically."; exit 1
+    }
+    winget install --id MSYS2.MSYS2 -e --source winget --accept-source-agreements --accept-package-agreements 2>$null
+    Assert-WingetSuccess "winget install LLVM-MinGW"
+    $mingwCandidates = @("$env:LOCALAPPDATA\Microsoft\WinGet\Packages")
+    # winget package locations vary; resolve any dlltool.exe under the winget packages dir.
+    $dlltool = Get-ChildItem -Path $env:LOCALAPPDATA\Microsoft\WinGet\Packages -Recurse -Filter "dlltool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($dlltool) {
+      $env:PATH = (Split-Path $dlltool.FullName) + ";" + $env:PATH
+    } else {
+      Write-Host "[!] dlltool.exe still not found. Open a NEW PowerShell window and re-run this script."; exit 1
+    }
+  }
+}
+# Final sanity: dlltool must resolve now.
+if (-not (Get-Command dlltool.exe -ErrorAction SilentlyContinue)) {
+  Write-Host "[!] dlltool.exe not found on PATH even after setup. Open a NEW PowerShell window and re-run."; exit 1
+}
+
 # --- clone / update ---
 Set-Location $env:USERPROFILE
 if (Test-Path Frayd) { Push-Location Frayd; git pull --ff-only; Assert-NativeSuccess "git pull"; Pop-Location }
