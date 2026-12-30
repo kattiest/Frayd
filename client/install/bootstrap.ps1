@@ -11,8 +11,27 @@ Write-Host "== Frayd installer =="
 Write-Host "Media folder: $(if ($Lib) { $Lib } else { '<unset>' })"
 
 # --- deps ---
+# Note: winget itself must exist; on stock Win10/11 it does (App Installer).
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-  Write-Host "[!] git is required: https://git-scm.com/download/win"; exit 1
+  Write-Host "[*] Installing git via winget..."
+  if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    Write-Host "[!] winget not found. Install git manually: https://git-scm.com/download/win"; exit 1
+  }
+  winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements 2>$null
+  Assert-WingetSuccess "winget install Git.Git"
+  # Refresh PATH for the current session so `git` resolves immediately.
+  $env:PATH = [System.Environment]::GetEnvironmentVariable("PATH", "Machine") + ";" +
+              [System.Environment]::GetEnvironmentVariable("PATH", "User") + ";" + $env:PATH
+}
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+  # winget succeeded but PATH has not propagated in this session; probe the default install location.
+  $gitCandidates = @("$env:ProgramFiles\Git\bin\git.exe", "${env:ProgramFiles(x86)}\Git\bin\git.exe", "$env:LOCALAPPDATA\Programs\Git\bin\git.exe")
+  $gitExe = $gitCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($gitExe) {
+    $env:PATH = (Split-Path $gitExe) + ";" + $env:PATH
+  } else {
+    Write-Host "[!] git still not found after winget install. Open a NEW PowerShell window and re-run this script."; exit 1
+  }
 }
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
   Write-Host "[*] Installing ffmpeg via winget..."
@@ -21,13 +40,28 @@ if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
 }
 
 # --- rust ---
+# We use the GNU toolchain (self-contained MinGW linker, ~200MB) instead of the
+# MSVC default, which would require a multi-GB Visual Studio Build Tools install
+# just for link.exe. The server crate has no MSVC-specific dependencies.
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-  Write-Host "[*] Installing Rust toolchain..."
+  Write-Host "[*] Installing Rust toolchain (stable-gnu)..."
   Invoke-WebRequest https://win.rustup.rs/x86_64 -OutFile "$env:TEMP\rustup-init.exe"
-  & "$env:TEMP\rustup-init.exe" -y --default-toolchain stable
+  & "$env:TEMP\rustup-init.exe" -y --default-toolchain stable-x86_64-pc-windows-gnu
   Assert-NativeSuccess "rustup-init"
   $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 }
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+  Write-Host "[!] cargo not found after rustup. Open a NEW PowerShell window and re-run."; exit 1
+}
+# Ensure the GNU toolchain exists even if cargo came from a preexisting MSVC install.
+& cargo --version | Out-Null
+$toolchains = & rustup toolchain list 2>$null
+if (-not ($toolchains -match "stable-x86_64-pc-windows-gnu")) {
+  Write-Host "[*] Adding GNU toolchain (avoids the Visual Studio Build Tools requirement)..."
+  & rustup toolchain install stable-x86_64-pc-windows-gnu
+  Assert-NativeSuccess "rustup toolchain install stable-gnu"
+}
+$env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-gnu"
 
 # --- clone / update ---
 Set-Location $env:USERPROFILE
