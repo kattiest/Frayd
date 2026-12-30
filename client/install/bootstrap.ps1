@@ -15,7 +15,7 @@ Write-Host "Media folder: $(if ($Lib) { $Lib } else { '<unset>' })"
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
   Write-Host "[*] Installing git via winget..."
   if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-    Write-Host "[!] winget not found. Install git manually: https://git-scm.com/download/win"; exit 1
+    Write-Host "INSTALLER-FATAL: [!] winget not found. Install git manually: https://git-scm.com/download/win"; exit 1
   }
   winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements 2>$null
   Assert-WingetSuccess "winget install Git.Git"
@@ -30,7 +30,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
   if ($gitExe) {
     $env:PATH = (Split-Path $gitExe) + ";" + $env:PATH
   } else {
-    Write-Host "[!] git still not found after winget install. Open a NEW PowerShell window and re-run this script."; exit 1
+    Write-Host "INSTALLER-FATAL: [!] git still not found after winget install. Open a NEW PowerShell window and re-run this script."; exit 1
   }
 }
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
@@ -51,7 +51,7 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
   $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
 }
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-  Write-Host "[!] cargo not found after rustup. Open a NEW PowerShell window and re-run."; exit 1
+  Write-Host "INSTALLER-FATAL: [!] cargo not found after rustup. Open a NEW PowerShell window and re-run."; exit 1
 }
 # Ensure the GNU toolchain exists even if cargo came from a preexisting MSVC install.
 & cargo --version | Out-Null
@@ -73,7 +73,7 @@ if (Test-Path $gnuBin) {
 } else {
     Write-Host "[*] dlltool missing from toolchain. Installing MinGW via winget (one-time)..."
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-      Write-Host "[!] winget not found; cannot install MinGW automatically."; exit 1
+      Write-Host "INSTALLER-FATAL: [!] winget not found; cannot install MinGW automatically."; exit 1
     }
     winget install --id BrechtSanders.WinLibs.POSIX.GCC -e --source winget --accept-source-agreements --accept-package-agreements 2>$null
     Assert-WingetSuccess "winget install WinLibs (MinGW-w64)"
@@ -90,12 +90,12 @@ if (Test-Path $gnuBin) {
       $env:PATH = (Split-Path $dlltool.FullName) + ";" + $env:PATH
       Write-Host "[*] Using dlltool at: $($dlltool.FullName)"
     } else {
-      Write-Host "[!] dlltool.exe still not found. Open a NEW PowerShell window and re-run this script."; exit 1
+      Write-Host "INSTALLER-FATAL: [!] dlltool.exe still not found. Open a NEW PowerShell window and re-run this script."; exit 1
     }
 }
 # Final sanity: dlltool must resolve now.
 if (-not (Get-Command dlltool.exe -ErrorAction SilentlyContinue)) {
-  Write-Host "[!] dlltool.exe not found on PATH even after setup. Open a NEW PowerShell window and re-run."; exit 1
+  Write-Host "INSTALLER-FATAL: [!] dlltool.exe not found on PATH even after setup. Open a NEW PowerShell window and re-run."; exit 1
 }
 
 # --- clone / update ---
